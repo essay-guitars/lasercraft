@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "kind": "machine",
+  "name": "GRBL diode laser, 300 x 200 mm",
+  "machine": {
+    "width_mm": 300,
+    "height_mm": 200,
+    "s_max": 1000,
+    "max_feed_mm_min": 6000,
+    "rapid_mm_min": 6000,
+    "dialect": "grbl"
+  }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+doc = { path = "../doc" }
+geom2d = { path = "../geom2d" }
+toolpath = { path = "../toolpath" }
+
+[lints]
+workspace = true

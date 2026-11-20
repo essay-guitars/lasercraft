@@ -1,0 +1,30 @@
+[package]
+name = "ui-egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rfd = "0.15"
+egui = { version = "0.37", default-features = false }
+doc = { path = "../doc" }
+engine = { path = "../engine" }
+geom2d = { path = "../geom2d" }
+grbl = { path = "../grbl" }
+io = { path = "../io" }
+project = { path = "../project" }
+serial = { path = "../serial" }
+toolpath = { path = "../toolpath" }
+theme = { path = "../theme" }
+ui-kit = { path = "../ui-kit" }
+ui-text = { path = "../ui-text" }
+viewport2d = { path = "../viewport2d" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "0.4"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+
+[lints]
+workspace = true

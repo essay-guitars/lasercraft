@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "kind": "preset",
+  "name": "Leather, engrave (10 W diode, start point)",
+  "operations": [
+    {
+      "kind": "raster",
+      "power_percent": 25,
+      "feed_mm_min": 3000,
+      "passes": 1,
+      "spacing_mm": 0.1,
+      "angle_deg": 0.0,
+      "bidirectional": true,
+      "dither": {
+        "mode": "floyd_steinberg"
+      },
+      "overscan_mm": 3.0
+    }
+  ]
+}

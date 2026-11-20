@@ -1,0 +1,14 @@
+[package]
+name = "engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+doc = { path = "../doc" }
+import = { path = "../import" }
+io = { path = "../io" }
+project = { path = "../project" }
+
+[lints]
+workspace = true

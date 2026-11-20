@@ -1,0 +1,45 @@
+# FluidNC test machine for LaserCraft: an ESP32 with no drivers and a 400 x 400 mm work area.
+# The positions are simulated. A LED (with a 330 ohm resistor) on GPIO 4 shows the laser power.
+# Upload as `config.yaml` (FluidNC web UI, Files tab) and restart the controller.
+name: LaserCraft test
+board: ESP32 dev kit
+
+start:
+  must_home: false
+
+stepping:
+  engine: RMT
+  idle_ms: 255
+  pulse_us: 4
+  dir_delay_us: 0
+  disable_delay_us: 0
+
+axes:
+  shared_stepper_disable_pin: NO_PIN
+
+  x:
+    steps_per_mm: 80
+    max_rate_mm_per_min: 12000
+    acceleration_mm_per_sec2: 1000
+    max_travel_mm: 400
+    soft_limits: false
+    motor0:
+      null_motor:
+
+  y:
+    steps_per_mm: 80
+    max_rate_mm_per_min: 12000
+    acceleration_mm_per_sec2: 1000
+    max_travel_mm: 400
+    soft_limits: false
+    motor0:
+      null_motor:
+
+Laser:
+  pwm_hz: 5000
+  output_pin: gpio.4
+  enable_pin: NO_PIN
+  disable_with_s0: false
+  tool_num: 0
+  speed_map: 0=0.000% 1000=100.000%
+  off_on_alarm: true

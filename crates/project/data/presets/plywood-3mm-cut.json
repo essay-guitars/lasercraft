@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "kind": "preset",
+  "name": "Plywood 3 mm, cut (10 W diode, start point)",
+  "operations": [
+    {
+      "kind": "cut",
+      "power_percent": 100,
+      "feed_mm_min": 200,
+      "passes": 3,
+      "spacing_mm": 0.1,
+      "angle_deg": 0.0,
+      "bidirectional": true,
+      "dither": {
+        "mode": "threshold",
+        "level": 128
+      },
+      "overscan_mm": 0.0
+    }
+  ]
+}

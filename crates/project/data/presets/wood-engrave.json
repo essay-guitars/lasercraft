@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "kind": "preset",
+  "name": "Wood, engrave grayscale (10 W diode, start point)",
+  "operations": [
+    {
+      "kind": "raster",
+      "power_percent": 40,
+      "feed_mm_min": 3000,
+      "passes": 1,
+      "spacing_mm": 0.1,
+      "angle_deg": 0.0,
+      "bidirectional": true,
+      "dither": {
+        "mode": "grayscale"
+      },
+      "overscan_mm": 3.0
+    }
+  ]
+}

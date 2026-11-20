@@ -1,0 +1,11 @@
+[package]
+name = "doc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+geom2d = { path = "../geom2d" }
+
+[lints]
+workspace = true

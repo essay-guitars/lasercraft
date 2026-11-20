@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "kind": "machine",
+  "name": "Marlin laser, 220 x 220 mm",
+  "machine": {
+    "width_mm": 220,
+    "height_mm": 220,
+    "s_max": 255,
+    "max_feed_mm_min": 4000,
+    "rapid_mm_min": 4000,
+    "dialect": "marlin"
+  }
+}

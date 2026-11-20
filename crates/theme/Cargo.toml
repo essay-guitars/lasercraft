@@ -1,0 +1,11 @@
+[package]
+name = "theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+egui = { version = "0.37", default-features = false }
+
+[lints]
+workspace = true

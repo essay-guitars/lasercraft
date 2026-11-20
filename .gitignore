@@ -1,0 +1,15 @@
+# Build output
+/target
+/apps/*/dist
+/apps/*/target
+
+# Temporary and editor files
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store
+.idea/
+.vscode/
+*.iml
+.env
