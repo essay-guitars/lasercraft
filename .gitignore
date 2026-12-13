@@ -13,3 +13,6 @@
 .vscode/
 *.iml
 .env
+
+# Private design sources
+/icons.af
