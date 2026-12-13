@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "doc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "geom2d",
 ]
@@ -678,7 +678,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "doc",
  "import",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "geom2d"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "getrandom"
@@ -1066,7 +1066,7 @@ dependencies = [
 
 [[package]]
 name = "grbl"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "guillotiere"
@@ -1235,7 +1235,7 @@ checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
 name = "import"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "geom2d",
  "jpeg-decoder",
@@ -1254,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "doc",
  "geom2d",
@@ -1391,7 +1391,7 @@ dependencies = [
 
 [[package]]
 name = "lasercraft"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "ui-egui",
@@ -1402,7 +1402,7 @@ dependencies = [
 
 [[package]]
 name = "lasercraft-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "project",
@@ -2088,7 +2088,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "project"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "doc",
@@ -2399,7 +2399,7 @@ dependencies = [
 
 [[package]]
 name = "serial"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "serialport",
@@ -2598,7 +2598,7 @@ dependencies = [
 
 [[package]]
 name = "theme"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "egui",
 ]
@@ -2720,7 +2720,7 @@ dependencies = [
 
 [[package]]
 name = "toolpath"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "geom2d",
 ]
@@ -2769,7 +2769,7 @@ dependencies = [
 
 [[package]]
 name = "ui-egui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "doc",
  "egui",
@@ -2791,7 +2791,7 @@ dependencies = [
 
 [[package]]
 name = "ui-kit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "egui",
  "png",
@@ -2801,7 +2801,7 @@ dependencies = [
 
 [[package]]
 name = "ui-text"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "unescaper"
@@ -2935,7 +2935,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "viewport2d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "egui",
 ]
@@ -3288,7 +3288,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "yoke"
