@@ -21,6 +21,10 @@ pub struct Tokens {
     /// Moves with the laser off.
     pub rapid: Color32,
     pub danger: Color32,
+    /// The app bar along the top: dark in either theme.
+    pub bar: Color32,
+    /// The inside of a field whose value can be changed.
+    pub field: Color32,
     /// One colour per layer; layers beyond the list repeat it.
     pub layers: [Color32; 6],
 }
@@ -49,6 +53,8 @@ impl Tokens {
             burn: Color32::from_rgb(0xff, 0x6b, 0x4a),
             rapid: Color32::from_rgb(0x4a, 0x90, 0x6b),
             danger: Color32::from_rgb(0xff, 0x5c, 0x5c),
+            bar: Color32::from_rgb(0x1d, 0x1f, 0x25),
+            field: Color32::from_rgb(0x1d, 0x1f, 0x25),
             layers: [
                 Color32::from_rgb(0xd8, 0xde, 0xe9),
                 Color32::from_rgb(0xff, 0xc8, 0x57),
@@ -76,6 +82,8 @@ impl Tokens {
             burn: Color32::from_rgb(0xd6, 0x3a, 0x1a),
             rapid: Color32::from_rgb(0x2d, 0x7a, 0x52),
             danger: Color32::from_rgb(0xc4, 0x1e, 0x1e),
+            bar: Color32::from_rgb(0x1d, 0x1f, 0x25),
+            field: Color32::from_rgb(0xff, 0xff, 0xff),
             layers: [
                 Color32::from_rgb(0x2a, 0x31, 0x40),
                 Color32::from_rgb(0xb7, 0x79, 0x00),
@@ -103,6 +111,11 @@ impl Default for Tokens {
 
 /// Give egui's own widgets the tokens' colours.
 pub fn apply(ctx: &egui::Context, tokens: &Tokens) {
+    ctx.set_visuals(visuals(tokens));
+}
+
+/// egui's widget colours from the tokens.
+pub fn visuals(tokens: &Tokens) -> egui::Visuals {
     let mut v = if tokens.dark {
         egui::Visuals::dark()
     } else {
@@ -111,11 +124,12 @@ pub fn apply(ctx: &egui::Context, tokens: &Tokens) {
     v.panel_fill = tokens.window;
     v.window_fill = tokens.panel;
     v.extreme_bg_color = tokens.panel;
+    v.text_edit_bg_color = Some(tokens.field);
     v.override_text_color = Some(tokens.text);
     v.selection.bg_fill = tokens.accent;
     v.hyperlink_color = tokens.accent;
     v.error_fg_color = tokens.danger;
-    ctx.set_visuals(v);
+    v
 }
 
 #[cfg(test)]

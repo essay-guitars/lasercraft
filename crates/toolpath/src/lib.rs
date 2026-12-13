@@ -17,15 +17,16 @@ pub enum Move {
 
 /// Cut moves for `passes` passes over every path. Path order and direction are
 /// chosen to shorten travel (nearest neighbour; a closed path may start at any
-/// vertex, an open one may be reversed); what is burned does not change.
-pub fn cut(paths: &[Path], passes: u32) -> Vec<Move> {
+/// vertex, an open one may be reversed), starting from where the laser stands, `start`; what is
+/// burned does not change.
+pub fn cut(paths: &[Path], passes: u32, start: Point) -> Vec<Move> {
     let mut remaining: Vec<Path> = paths
         .iter()
         .filter(|p| p.points.len() > 1)
         .cloned()
         .collect();
     let mut moves = Vec::new();
-    let mut pen = Point::new(0.0, 0.0);
+    let mut pen = start;
     while !remaining.is_empty() {
         let mut best = (f64::INFINITY, 0usize, 0usize, false);
         for (i, p) in remaining.iter().enumerate() {
@@ -169,9 +170,10 @@ fn bounds_of(polys: &[Vec<Point>]) -> Option<(Point, Point)> {
     Some((lo, hi))
 }
 
-/// Time in seconds for the moves at `feed_mm_min` (burn) and `rapid_mm_min` (travel).
-pub fn estimate_seconds(moves: &[Move], feed_mm_min: f64, rapid_mm_min: f64) -> f64 {
-    let mut pen = Point::new(0.0, 0.0);
+/// Time in seconds for the moves at `feed_mm_min` (burn) and `rapid_mm_min` (travel), starting
+/// at `start`.
+pub fn estimate_seconds(moves: &[Move], feed_mm_min: f64, rapid_mm_min: f64, start: Point) -> f64 {
+    let mut pen = start;
     let mut secs = 0.0;
     for m in moves {
         let (to, speed) = match m {
@@ -199,14 +201,28 @@ mod tests {
         let m = cut(
             &[line((50.0, 0.0), (60.0, 0.0)), line((5.0, 0.0), (1.0, 0.0))],
             1,
+            O,
         );
         assert_eq!(m[0], Move::Rapid(Point::new(1.0, 0.0)));
         assert_eq!(m[1], Move::Burn(Point::new(5.0, 0.0)));
     }
 
     #[test]
+    fn the_path_nearest_the_start_goes_first() {
+        let paths = [
+            line((0.0, 0.0), (1.0, 0.0)),
+            line((99.0, 50.0), (100.0, 50.0)),
+        ];
+        let m = cut(&paths, 1, Point::new(100.0, 50.0));
+        assert_eq!(m[0], Move::Rapid(Point::new(100.0, 50.0)));
+        assert_eq!(m[2], Move::Rapid(Point::new(1.0, 0.0)));
+    }
+
+    const O: Point = Point { x: 0.0, y: 0.0 };
+
+    #[test]
     fn every_pass_repeats_the_path() {
-        let m = cut(&[line((0.0, 0.0), (1.0, 0.0))], 3);
+        let m = cut(&[line((0.0, 0.0), (1.0, 0.0))], 3, O);
         assert_eq!(m.len(), 6);
     }
 
@@ -218,7 +234,7 @@ mod tests {
             Point::new(1.0, 1.0),
             Point::new(0.0, 1.0),
         ]);
-        let m = cut(&[sq], 1);
+        let m = cut(&[sq], 1, O);
         assert_eq!(m.len(), 5);
         assert_eq!(m.last(), Some(&Move::Burn(Point::new(0.0, 0.0))));
     }
@@ -227,7 +243,8 @@ mod tests {
     fn degenerate_paths_are_skipped() {
         assert!(cut(
             &[Path::default(), Path::open(vec![Point::new(1.0, 1.0)])],
-            1
+            1,
+            O
         )
         .is_empty());
     }
@@ -321,6 +338,8 @@ mod tests {
     #[test]
     fn estimate_burn_time() {
         let m = [Move::Burn(Point::new(60.0, 0.0))];
-        assert!((estimate_seconds(&m, 60.0, 1000.0) - 60.0).abs() < 1e-9);
+        assert!((estimate_seconds(&m, 60.0, 1000.0, O) - 60.0).abs() < 1e-9);
+        let back = estimate_seconds(&m, 60.0, 1000.0, Point::new(60.0, 0.0));
+        assert!(back.abs() < 1e-9, "no way to go from the start: {back}");
     }
 }

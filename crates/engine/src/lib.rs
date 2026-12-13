@@ -2,7 +2,7 @@
 //!
 //! Commands: `doc.clear`, `svg.import` (SVG text; one item and layer per colour), `op.cut`, `op.fill`, `op.raster`, `layer.op <layer> cut|fill`,
 //! `machine.dialect`, `import.dpi`, `svg.inspect`, `project.import` / `project.export`, `machine.compact on|off`, `machine.builtin <id>`, `machine.origin lower-left|lower-right|upper-left|upper-right|centre`, `preset.builtin <id>`, `profiles.list`, `machine.size W H`, `machine.limits S_MAX FEED RAPID`, `op.clear`, `op.set <i> <field> <value>`, `op.remove <i>`, `op.move <i> up|down`, `item.move|place|size|rotate|flip|layer|delete|duplicate <id> …`, `machine.import` / `machine.export <name>`, `preset.apply` / `preset.export <name>`, `gcode.estimate`,
-//! `gcode.export`, `edit.undo`, `edit.redo`. Every command that changes the
+//! `gcode.export`, `gcode.export_here` (the head position at start becomes the origin), `edit.undo`, `edit.redo`. Every command that changes the
 //! document can be undone; a failing command changes nothing.
 
 use doc::{Document, Operation, OperationKind};
@@ -474,7 +474,8 @@ impl Session {
             }
             "op.cut" => {
                 let arg = arg.ok_or(CommandError::MissingArgument("op.cut"))?;
-                let op = parse_cut(arg)?;
+                let mut op = parse_cut(arg)?;
+                op.colour = self.document.next_operation_colour();
                 io::validate_operation(&op, &self.document.machine)
                     .map_err(|e| CommandError::BadArgument(e.to_string()))?;
                 self.document.operations.push(op);
@@ -482,7 +483,8 @@ impl Session {
             }
             "op.fill" => {
                 let arg = arg.ok_or(CommandError::MissingArgument("op.fill"))?;
-                let op = parse_fill(arg)?;
+                let mut op = parse_fill(arg)?;
+                op.colour = self.document.next_operation_colour();
                 io::validate_operation(&op, &self.document.machine)
                     .map_err(|e| CommandError::BadArgument(e.to_string()))?;
                 self.document.operations.push(op);
@@ -498,7 +500,8 @@ impl Session {
             }
             "op.raster" => {
                 let arg = arg.ok_or(CommandError::MissingArgument("op.raster"))?;
-                let op = parse_raster(arg)?;
+                let mut op = parse_raster(arg)?;
+                op.colour = self.document.next_operation_colour();
                 io::validate_operation(&op, &self.document.machine)
                     .map_err(|e| CommandError::BadArgument(e.to_string()))?;
                 self.document.operations.push(op);
@@ -539,6 +542,10 @@ impl Session {
                 let preset = project::builtin_preset(id.trim())
                     .map_err(|e| CommandError::Failed(e.to_string()))?;
                 self.document.operations = preset.operations;
+                // A preset's operations are shown in the colours new ones would take.
+                for (n, op) in self.document.operations.iter_mut().enumerate() {
+                    op.colour = doc::OPERATION_COLOURS[n % doc::OPERATION_COLOURS.len()];
+                }
                 Ok(Output::None)
             }
             "op.set" => {
@@ -676,6 +683,10 @@ impl Session {
                 let preset = project::preset_from_str(text)
                     .map_err(|e| CommandError::Failed(e.to_string()))?;
                 self.document.operations = preset.operations;
+                // A preset's operations are shown in the colours new ones would take.
+                for (n, op) in self.document.operations.iter_mut().enumerate() {
+                    op.colour = doc::OPERATION_COLOURS[n % doc::OPERATION_COLOURS.len()];
+                }
                 Ok(Output::None)
             }
             "preset.export" => {
@@ -700,6 +711,9 @@ impl Session {
                 .map(|s| Output::Text(format!("{s:.1}")))
                 .map_err(|e| CommandError::Failed(e.to_string())),
             "gcode.export" => io::gcode(&self.document)
+                .map(Output::Text)
+                .map_err(|e| CommandError::Failed(e.to_string())),
+            "gcode.export_here" => io::gcode_from_here(&self.document)
                 .map(Output::Text)
                 .map_err(|e| CommandError::Failed(e.to_string())),
             other => Err(CommandError::Unknown(other.to_string())),
@@ -737,7 +751,7 @@ fn parse_set(arg: &str) -> Result<(usize, &str, Vec<&str>), CommandError> {
     Ok((index, field, value))
 }
 
-/// Fields: name, preset (a name, or - for none), items (ids comma separated, or -), power, feed, passes, spacing, angle, overscan, contrast, brightness, direction (bidirectional | unidirectional),
+/// Fields: name, colour (#rrggbb), preset (a name, or - for none), items (ids comma separated, or -), power, feed, passes, spacing, angle, overscan, contrast, brightness, direction (bidirectional | unidirectional),
 /// dither (threshold N | floyd | grayscale).
 fn set_field(op: &mut Operation, field: &str, value: &[&str]) -> Result<(), CommandError> {
     let number = || -> Result<f64, CommandError> {
@@ -771,6 +785,12 @@ fn set_field(op: &mut Operation, field: &str, value: &[&str]) -> Result<(), Comm
                 .ok_or_else(|| CommandError::BadArgument("brightness is -100 to 100".into()))?;
         }
         "name" => op.name = value.join(" "),
+        "colour" => {
+            op.colour = value
+                .first()
+                .and_then(|v| doc::parse_hex_colour(v))
+                .ok_or_else(|| CommandError::BadArgument("colour is #rrggbb".into()))?;
+        }
         "preset" => {
             op.preset = if value == ["-"] {
                 String::new()
@@ -1086,6 +1106,19 @@ mod tests {
     #[test]
     fn unknown_command_is_an_error_not_a_panic() {
         assert!(Session::default().run("nope", None).is_err());
+    }
+
+    #[test]
+    fn operations_get_their_own_colour_and_it_can_be_changed() {
+        let mut s = Session::default();
+        assert_eq!(s.run("op.cut", Some("50 600 1")), Ok(Output::None));
+        assert_eq!(s.run("op.cut", Some("50 600 1")), Ok(Output::None));
+        let colours: Vec<_> = s.document.operations.iter().map(|o| o.colour).collect();
+        assert_eq!(colours, doc::OPERATION_COLOURS[..2].to_vec());
+        assert_eq!(s.run("op.set", Some("1 colour #1F2021")), Ok(Output::None));
+        assert_eq!(s.document.operations[1].colour, [0x1f, 0x20, 0x21]);
+        assert!(s.run("op.set", Some("1 colour red")).is_err());
+        assert_eq!(s.document.operations[1].colour, [0x1f, 0x20, 0x21]);
     }
 
     #[test]

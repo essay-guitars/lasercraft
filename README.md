@@ -19,6 +19,7 @@ Rust only, no Node or other runtime needed.
 ```sh
 cargo run -p lasercraft --release            # desktop app (files given on the command line open)
 cd apps/lasercraft && trunk serve --release  # web app, Chrome or Edge for the serial port
+cargo xtask dist                             # LaserCraft.app (+ zip) and the Windows .exe in target/dist
 cargo xtask ci                               # layers, skills, fmt, clippy, tests, wasm check
 ```
 

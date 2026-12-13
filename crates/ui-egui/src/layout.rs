@@ -8,6 +8,8 @@ pub enum PanelId {
     Browser,
     Attributes,
     Operations,
+    /// The controller's conversation, beside the work while a device is connected.
+    Terminal,
 }
 
 /// The workspaces: what the panels show. They share one document.
@@ -46,13 +48,19 @@ impl Workspace {
         match self {
             Self::Design => matches!(p, PanelId::Browser | PanelId::Attributes),
             Self::Program => matches!(p, PanelId::Browser | PanelId::Operations),
-            Self::Machine | Self::Laser => false,
+            Self::Laser => p == PanelId::Terminal,
+            Self::Machine => false,
         }
     }
 }
 
 impl PanelId {
-    pub const ALL: [Self; 3] = [Self::Browser, Self::Attributes, Self::Operations];
+    pub const ALL: [Self; 4] = [
+        Self::Browser,
+        Self::Attributes,
+        Self::Operations,
+        Self::Terminal,
+    ];
 
     fn index(self) -> usize {
         self as usize
@@ -64,6 +72,7 @@ impl PanelId {
             Self::Browser => "panel-browser",
             Self::Attributes => "panel-attributes",
             Self::Operations => "panel-operations",
+            Self::Terminal => "panel-terminal",
         }
     }
 
@@ -72,13 +81,14 @@ impl PanelId {
             Self::Browser => t("panel.browser"),
             Self::Attributes => t("panel.attributes"),
             Self::Operations => t("panel.operations"),
+            Self::Terminal => t("device.terminal"),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Panels {
-    states: [PanelState; 3],
+    states: [PanelState; 4],
     /// The widths of the left and the right column.
     pub columns: [f32; 2],
 }
@@ -90,6 +100,7 @@ impl Default for Panels {
                 PanelState::new(Place::Left),
                 PanelState::new(Place::Right),
                 PanelState::new(Place::Left),
+                PanelState::new(Place::Right),
             ],
             columns: [260.0, 260.0],
         }

@@ -12,25 +12,69 @@ pub enum Action {
     SaveProject,
     SaveProjectAs,
     ExportGcode,
+    ExportGcodeHere,
+    OpenRecent(std::path::PathBuf),
+    ClearRecent,
 }
 
-pub fn toolbar(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) -> Option<Action> {
+/// "Open recent": the projects opened or saved last, by name, with the path as a tip.
+fn recent_menu(ui: &mut egui::Ui, recent: &[std::path::PathBuf]) -> Option<Action> {
+    let mut action = None;
+    ui.menu_button(t("file.recent"), |ui| {
+        if recent.is_empty() {
+            ui.weak(t("file.recent_none"));
+            return;
+        }
+        for path in recent {
+            let name = path
+                .file_stem()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let tip = path.display().to_string();
+            if ui.button(name).on_hover_text(tip).clicked() {
+                action = Some(Action::OpenRecent(path.clone()));
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.button(t("file.recent_clear")).clicked() {
+            action = Some(Action::ClearRecent);
+            ui.close();
+        }
+    });
+    action
+}
+
+pub fn toolbar(
+    ui: &mut egui::Ui,
+    state: &mut State,
+    recent: &[std::path::PathBuf],
+    tokens: &Tokens,
+) -> Option<Action> {
     let mut action = None;
     ui.horizontal(|ui| {
         kit::brand(ui, 22.0);
         ui.strong(t("app.title"));
         ui.separator();
-        ui.menu_button(t("menu.file"), |ui| {
+        kit::bar_menu(ui, t("menu.file"), tokens, |ui| {
             for (key, a) in [
                 ("file.new", Action::New),
                 ("file.open", Action::Open),
                 ("file.save_project", Action::SaveProject),
                 ("file.save_project_as", Action::SaveProjectAs),
                 ("file.export_gcode", Action::ExportGcode),
+                ("file.export_gcode_here", Action::ExportGcodeHere),
             ] {
+                let open = matches!(a, Action::Open);
                 if ui.button(t(key)).clicked() {
                     action = Some(a);
                     ui.close();
+                }
+                // The web has no paths to come back to.
+                if open && !cfg!(target_arch = "wasm32") {
+                    if let Some(a) = recent_menu(ui, recent) {
+                        action = Some(a);
+                    }
                 }
             }
             ui.separator();
@@ -39,7 +83,7 @@ pub fn toolbar(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) -> Option<
                 ui.close();
             }
         });
-        ui.menu_button(t("menu.view"), |ui| {
+        kit::bar_menu(ui, t("menu.view"), tokens, |ui| {
             for p in crate::layout::PanelId::ALL {
                 let mut st = state.panels.get(p);
                 if ui.checkbox(&mut st.open, p.title()).changed() {
@@ -61,14 +105,19 @@ pub fn toolbar(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) -> Option<
         let names = state.tab_names(t("doc.untitled"));
         let active = state.active_tab();
         let (mut switch, mut close) = (None, None);
+        let spacing = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (i, name) in names.iter().enumerate() {
-            if ui.selectable_label(i == active, name).clicked() {
+            // A line parts two neighbours that are both unselected.
+            let divider = i > 0 && i != active && i - 1 != active;
+            let tab = kit::doc_tab(ui, name, i == active, divider, t("tab.close"), tokens);
+            if tab.close {
+                close = Some(i);
+            } else if tab.select {
                 switch = Some(i);
             }
-            if kit::icon_button(ui, kit::Icon::Close, true, t("tab.close"), tokens).clicked() {
-                close = Some(i);
-            }
         }
+        ui.spacing_mut().item_spacing.x = spacing;
         if kit::icon_button(ui, kit::Icon::Plus, true, t("file.new"), tokens).clicked() {
             action = Some(Action::New);
         }
@@ -83,13 +132,13 @@ pub fn toolbar(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) -> Option<
             } else {
                 t("theme.dark")
             };
-            if ui.button(label).clicked() {
+            if kit::bar_button(ui, label, tokens) {
                 action = Some(Action::SetDark(!state.dark));
             }
-            if ui.button(t("language.other")).clicked() {
+            if kit::bar_button(ui, t("language.other"), tokens) {
                 action = Some(Action::ToggleLanguage);
             }
-            if ui.button(t("canvas.fit")).clicked() {
+            if kit::bar_button(ui, t("canvas.fit"), tokens) {
                 state.fit_next_frame = true;
             }
         });
@@ -100,6 +149,8 @@ pub fn toolbar(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) -> Option<
 /// The document tree: the document, and its items below it. Selecting a node selects the item, and
 /// the numeric details of the selection follow.
 pub fn browser(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
+    // The tree shows its levels by indent alone, without the line egui draws beside each.
+    ui.visuals_mut().indent_has_left_vline = false;
     let document = &state.session.document;
     let mut rows: Vec<Row> = document
         .items
@@ -150,22 +201,34 @@ pub fn browser(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
         .iter()
         .flat_map(|(_, list)| list.iter().map(|r| r.id))
         .collect();
-    branch(ui, state, tokens, "project", &project, &all, |ui, state| {
-        for (source, list) in &roots {
-            let name = if source.is_empty() {
-                t("doc.imported")
-            } else {
-                source
-            };
-            let ids: Vec<u32> = list.iter().map(|r| r.id).collect();
-            branch(ui, state, tokens, source, name, &ids, |ui, state| {
-                tree(ui, state, tokens, list, 0)
-            });
-        }
-    });
+    branch(
+        ui,
+        state,
+        tokens,
+        "project",
+        &project,
+        &all,
+        true,
+        |ui, state| {
+            for (source, list) in &roots {
+                let name = if source.is_empty() {
+                    t("doc.imported")
+                } else {
+                    source
+                };
+                let ids: Vec<u32> = list.iter().map(|r| r.id).collect();
+                let open = state.tree_fold == 0;
+                branch(ui, state, tokens, source, name, &ids, open, |ui, state| {
+                    tree(ui, state, tokens, list, 0)
+                });
+            }
+        },
+    );
 }
 
-/// A node of the tree that folds, selects all it holds and has an eye for all of it.
+/// A node of the tree that folds, selects all it holds and has an eye for all of it. Each fold
+/// of the tree (see `State::tree_fold`) starts every node afresh, `open` or closed.
+#[allow(clippy::too_many_arguments)]
 fn branch(
     ui: &mut egui::Ui,
     state: &mut State,
@@ -173,11 +236,12 @@ fn branch(
     key: &str,
     label: &str,
     ids: &[u32],
+    open: bool,
     body: impl FnOnce(&mut egui::Ui, &mut State),
 ) {
-    let id = ui.make_persistent_id(("branch", key));
+    let id = ui.make_persistent_id(("branch", key, state.tree_fold));
     let mut node =
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
     let all = ids.iter().all(|i| state.selected.contains(i));
     let hidden = ids
         .iter()
@@ -218,7 +282,7 @@ fn tree(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens, rows: &[Row], dep
             let hidden = state.session.document.hidden.contains(&row.id);
             let mut eye = false;
             let hit = kit::tree_row(ui, on, tokens, |ui| {
-                kit::swatch(ui, &row.colour, tokens);
+                kit::swatch(ui, &row.colour);
                 ui.label(kit::tree_label(&row.label, on, tokens));
                 eye = kit::eye_toggle(ui, hidden, t("view.toggle"), tokens);
             });
@@ -237,7 +301,8 @@ fn tree(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens, rows: &[Row], dep
             .map_or(rows.len(), |n| i + n);
         let key = format!("{}/{}", rows[i].id, rows[i].group[..=depth].join("/"));
         let ids: Vec<u32> = rows[i..end].iter().map(|r| r.id).collect();
-        branch(ui, state, tokens, &key, group, &ids, |ui, state| {
+        let open = state.tree_fold == 0;
+        branch(ui, state, tokens, &key, group, &ids, open, |ui, state| {
             tree(ui, state, tokens, &rows[i..end], depth + 1)
         });
         i = end;

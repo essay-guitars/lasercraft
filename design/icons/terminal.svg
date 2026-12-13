@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 30 27" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linecap:round;stroke-linejoin:round;">
+    <g transform="matrix(0.666667,0,0,0.666667,-1048.874998,-400.447463)">
+        <g transform="matrix(1,0,0,1,35,36)">
+            <g id="Terminal">
+                <g id="terminal" transform="matrix(2.625,0,0,2.625,1529.312497,553.046194)">
+                    <path d="M6,5L18,5C19.097,5 20,5.903 20,7L20,17C20,18.097 19.097,19 18,19L6,19C4.903,19 4,18.097 4,17L4,7C4,5.903 4.903,5 6,5Z" style="fill:rgb(104,130,165);fill-rule:nonzero;"/>
+                </g>
+                <g id="terminal1" affinity:id="terminal" transform="matrix(2.625,0,0,2.625,1529.312497,553.046194)">
+                    <path d="M7.5,10L10,12.5L7.5,15M12,15L16,15" style="fill:none;fill-rule:nonzero;stroke:rgb(31,32,33);stroke-width:3.05px;"/>
+                </g>
+                <g id="terminal2" affinity:id="terminal" transform="matrix(2.625,0,0,2.625,1529.312497,553.046194)">
+                    <path d="M7.5,10L10,12.5L7.5,15M12,15L16,15" style="fill:none;fill-rule:nonzero;stroke:rgb(0,137,215);stroke-width:1.14px;"/>
+                </g>
+                <g id="terminal3" affinity:id="terminal" transform="matrix(2.625,0,0,2.625,1529.312497,553.046194)">
+                    <path d="M6,5L18,5C19.097,5 20,5.903 20,7L20,17C20,18.097 19.097,19 18,19L6,19C4.903,19 4,18.097 4,17L4,7C4,5.903 4.903,5 6,5Z" style="fill:none;fill-rule:nonzero;stroke:rgb(31,32,33);stroke-width:1.14px;"/>
+                </g>
+            </g>
+        </g>
+    </g>
+</svg>

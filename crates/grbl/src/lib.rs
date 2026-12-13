@@ -36,12 +36,28 @@ pub enum State {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Status {
     pub state: State,
-    /// Machine (`MPos`) or work (`WPos`) position, whichever the machine reports.
+    /// Machine (`MPos`) or work (`WPos`) position, whichever the machine reports; see `machine`.
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    /// The position is the machine position (`MPos`), not the work position (`WPos`).
+    pub machine: bool,
+    /// The work coordinate offset (`WCO`), work = machine - offset. GRBL sends it only every
+    /// few reports and after it changed, so the caller keeps the last one.
+    pub wco: Option<[f64; 3]>,
     pub feed: f64,
     pub spindle: f64,
+}
+
+impl Status {
+    /// The work position (what G-code coordinates refer to), given the last known offset.
+    pub fn work(&self, wco: [f64; 3]) -> [f64; 3] {
+        if self.machine {
+            [self.x - wco[0], self.y - wco[1], self.z - wco[2]]
+        } else {
+            [self.x, self.y, self.z]
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +119,8 @@ fn parse_status(body: &str) -> Option<Status> {
         x: 0.0,
         y: 0.0,
         z: 0.0,
+        machine: true,
+        wco: None,
         feed: 0.0,
         spindle: 0.0,
     };
@@ -111,7 +129,7 @@ fn parse_status(body: &str) -> Option<Status> {
             continue;
         };
         // Fields like `Pn:XYZ` or `A:S` are text and ignored; the ones read here must be numbers.
-        if !matches!(key, "MPos" | "WPos" | "FS" | "F") {
+        if !matches!(key, "MPos" | "WPos" | "WCO" | "FS" | "F") {
             continue;
         }
         let numbers: Vec<f64> = value
@@ -119,13 +137,92 @@ fn parse_status(body: &str) -> Option<Status> {
             .map(|v| v.trim().parse::<f64>().ok().filter(|n| n.is_finite()))
             .collect::<Option<_>>()?;
         match (key, numbers.as_slice()) {
-            ("MPos" | "WPos", [x, y, z, ..]) => (status.x, status.y, status.z) = (*x, *y, *z),
+            ("MPos" | "WPos", [x, y, z, ..]) => {
+                (status.x, status.y, status.z) = (*x, *y, *z);
+                status.machine = key == "MPos";
+            }
+            ("WCO", [x, y, z, ..]) => status.wco = Some([*x, *y, *z]),
             ("FS", [f, s, ..]) => (status.feed, status.spindle) = (*f, *s),
             ("F", [f]) => status.feed = *f,
             _ => {}
         }
     }
     Some(status)
+}
+
+/// What a GRBL `error:N` means, in a few words; `None` for a code GRBL 1.1 does not define.
+pub fn error_text(code: u8) -> Option<&'static str> {
+    Some(match code {
+        1 => "a word lacks its letter or its value",
+        2 => "a number is missing or malformed",
+        3 => "unknown or unsupported '$' command",
+        4 => "negative value where a positive one is needed",
+        5 => "homing is not enabled ($22)",
+        6 => "step pulse shorter than 3 microseconds",
+        7 => "settings could not be read, defaults restored",
+        8 => "'$' command only works while idle",
+        9 => "G-code locked: the machine is in alarm or jogging; unlock first",
+        10 => "soft limits need homing enabled",
+        11 => "line too long",
+        12 => "step rate above the controller's maximum",
+        13 => "safety door open",
+        14 => "startup line or build info too long",
+        15 => "jog target beyond the machine travel",
+        16 => "malformed jog command",
+        17 => "laser mode needs a PWM output",
+        20 => "unsupported or invalid G-code command",
+        21 => "two commands of the same modal group in one line",
+        22 => "feed rate not set",
+        23 => "the command needs a whole number",
+        24 => "two commands in one line both need axis words",
+        25 => "a word is repeated in the line",
+        26 => "the command needs axis words and has none",
+        27 => "line number out of range",
+        28 => "the command lacks a required value",
+        29 => "G59.x work coordinates are not supported",
+        30 => "G53 only works with G0 or G1",
+        31 => "axis words the command does not use",
+        32 => "arc without an axis in the selected plane",
+        33 => "invalid motion target",
+        34 => "arc radius could not be computed",
+        35 => "arc lacks an offset in the selected plane",
+        36 => "value words left over in the line",
+        37 => "tool length offset not on the tool axis",
+        38 => "tool number above the maximum",
+        _ => return None,
+    })
+}
+
+/// What a GRBL `ALARM:N` means, in a few words; `None` for an unknown code.
+pub fn alarm_text(code: u8) -> Option<&'static str> {
+    Some(match code {
+        1 => "hard limit switch triggered; position lost, home again",
+        2 => "soft limit: the target is beyond the machine travel",
+        3 => "reset while moving; position may be lost",
+        4 => "probe not in its expected state before probing",
+        5 => "probe did not make contact",
+        6 => "homing aborted by a reset",
+        7 => "homing aborted: safety door opened",
+        8 => "homing: pull-off did not clear the limit switch",
+        9 => "homing: limit switch not found",
+        10 => "homing: second switch not found (dual axis)",
+        _ => return None,
+    })
+}
+
+/// `error:N` or `ALARM:N` followed by what it means, when the code is known.
+pub fn explain(message: &str) -> String {
+    let text = if let Some(n) = message.strip_prefix("error:") {
+        n.trim().parse().ok().and_then(error_text)
+    } else if let Some(n) = message.strip_prefix("ALARM:") {
+        n.trim().parse().ok().and_then(alarm_text)
+    } else {
+        None
+    };
+    match text {
+        Some(t) => format!("{message} ({t})"),
+        None => message.to_owned(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +263,8 @@ pub enum Progress {
 #[derive(Debug)]
 pub struct Streamer {
     lines: Vec<String>,
+    /// For every line sent, its line index (from 0) in the program text it came from.
+    source: Vec<usize>,
     next: usize,
     /// Length (with line end) of every line sent and not yet acknowledged.
     in_flight: VecDeque<usize>,
@@ -178,6 +277,7 @@ impl Streamer {
     /// Strips comments and blank lines and checks what GRBL would refuse anyway.
     pub fn new(gcode: &str) -> Result<Self, StreamError> {
         let mut lines = Vec::new();
+        let mut source = Vec::new();
         for (n, raw) in gcode.lines().enumerate() {
             let line = strip_comments(raw);
             if line.is_empty() {
@@ -190,9 +290,11 @@ impl Streamer {
                 return Err(StreamError::LineTooLong(n + 1));
             }
             lines.push(line);
+            source.push(n);
         }
         Ok(Self {
             lines,
+            source,
             next: 0,
             in_flight: VecDeque::new(),
             acked: 0,
@@ -203,6 +305,18 @@ impl Streamer {
 
     pub fn total(&self) -> usize {
         self.lines.len()
+    }
+
+    /// The line index (from 0) in the program text of the line the machine works on: the first
+    /// one not yet acknowledged, or the last one when all are.
+    pub fn source_line(&self) -> Option<usize> {
+        let at = self.acked.min(self.source.len().checked_sub(1)?);
+        self.source.get(at).copied()
+    }
+
+    /// The text of line `n` as sent (counting from 1, as in [`Progress::Failed`]).
+    pub fn line(&self, n: usize) -> Option<&str> {
+        self.lines.get(n.checked_sub(1)?).map(String::as_str)
     }
 
     /// Lines the machine has acknowledged.
@@ -304,7 +418,8 @@ fn strip_comments(line: &str) -> String {
 }
 
 /// The same program with the laser kept off: `M3`/`M4` and every `S` word are dropped, so the machine
-/// makes exactly the same moves and burns nothing. For checking position and fit.
+/// makes exactly the same moves and burns nothing. For checking position and fit. A line left
+/// empty stays as an empty line, so line numbers still match the original program.
 pub fn dry_run(gcode: &str) -> String {
     let mut out = String::new();
     for line in gcode.lines() {
@@ -312,10 +427,8 @@ pub fn dry_run(gcode: &str) -> String {
             .split_whitespace()
             .filter(|w| !matches!(*w, "M3" | "M4") && !is_s_word(w))
             .collect();
-        if !kept.is_empty() {
-            out.push_str(&kept.join(" "));
-            out.push('\n');
-        }
+        out.push_str(&kept.join(" "));
+        out.push('\n');
     }
     out
 }
@@ -360,6 +473,38 @@ pub fn jog(dx: f64, dy: f64, feed_mm_min: f64) -> Result<String, CommandError> {
         return Err(CommandError::TooFar(far));
     }
     Ok(format!("$J=G21G91X{dx:.3}Y{dy:.3}F{feed_mm_min:.0}"))
+}
+
+/// Makes the current position the work position (`x`, `y`) in G54, the coordinate system every
+/// program runs in: `G10 L20 P1`. The machine position and homing are not affected.
+pub fn set_origin(x: f64, y: f64) -> Result<String, CommandError> {
+    if !(x.is_finite() && y.is_finite()) {
+        return Err(CommandError::NotFinite);
+    }
+    let far = x.abs().max(y.abs());
+    if far > 10_000.0 {
+        return Err(CommandError::TooFar(far));
+    }
+    Ok(format!("G10 L20 P1 X{x:.3} Y{y:.3}"))
+}
+
+/// Puts the G54 origin back on the machine origin: work and machine position agree again.
+pub const CLEAR_ORIGIN: &str = "G10 L2 P1 X0 Y0";
+
+/// An absolute jog to (`x`, `y`) in work coordinates, `$J=G90`: the same checks and jog-cancel
+/// as [`jog`], for going back to the work origin.
+pub fn jog_to(x: f64, y: f64, feed_mm_min: f64) -> Result<String, CommandError> {
+    if !(x.is_finite() && y.is_finite() && feed_mm_min.is_finite()) {
+        return Err(CommandError::NotFinite);
+    }
+    if feed_mm_min <= 0.0 || feed_mm_min > 100_000.0 {
+        return Err(CommandError::BadFeed(feed_mm_min));
+    }
+    let far = x.abs().max(y.abs());
+    if far > 10_000.0 {
+        return Err(CommandError::TooFar(far));
+    }
+    Ok(format!("$J=G21G90X{x:.3}Y{y:.3}F{feed_mm_min:.0}"))
 }
 
 /// The jog-cancel real-time byte.
@@ -470,6 +615,7 @@ mod tests {
             lines: Vec::new(),
             next: 0,
             in_flight: VecDeque::new(),
+            source: Vec::new(),
             acked: 0,
             paused: false,
             failure: Some((0, "test setup".into())),
@@ -535,7 +681,8 @@ mod tests {
     #[test]
     fn comments_and_blank_lines_are_not_sent_and_bad_lines_are_refused_up_front() {
         let s = Streamer::new("; hello\nG0 X1 (move) Y2\n\n  \nM5\n");
-        assert_eq!(s.map(|s| s.total()), Ok(2));
+        assert_eq!(s.as_ref().map(|s| s.total()), Ok(2));
+        assert_eq!(s.as_ref().map(|s| s.source_line()), Ok(Some(1)));
         let long = format!("G1 {}", "X1 ".repeat(40));
         assert_eq!(
             Streamer::new(&long).map(|_| ()),
@@ -563,6 +710,8 @@ mod tests {
                 x: 1.5,
                 y: -2.0,
                 z: 0.0,
+                machine: true,
+                wco: None,
                 feed: 600.0,
                 spindle: 255.0
             })
@@ -579,11 +728,65 @@ mod tests {
     }
 
     #[test]
+    fn work_offset_and_work_position_are_read() {
+        let reply = parse_reply("<Idle|MPos:110.000,95.000,0.000|FS:0,0|WCO:100.000,80.000,0.000>");
+        assert!(matches!(
+            reply,
+            Reply::Status(s) if s.machine
+                && s.wco == Some([100.0, 80.0, 0.0])
+                && s.work([100.0, 80.0, 0.0]) == [10.0, 15.0, 0.0]
+        ));
+        let reply = parse_reply("<Idle|WPos:10.000,15.000,0.000|FS:0,0>");
+        assert!(matches!(
+            reply,
+            Reply::Status(s) if !s.machine
+                && s.wco.is_none()
+                && s.work([100.0, 80.0, 0.0]) == [10.0, 15.0, 0.0]
+        ));
+        assert!(matches!(
+            parse_reply("<Idle|MPos:0,0,0|WCO:NaN,0,0>"),
+            Reply::Other(_)
+        ));
+    }
+
+    #[test]
+    fn codes_are_explained_and_junk_passes_through() {
+        assert_eq!(
+            explain("error:20"),
+            "error:20 (unsupported or invalid G-code command)"
+        );
+        assert!(explain("ALARM:2").contains("soft limit"));
+        assert_eq!(explain("error:250"), "error:250");
+        assert_eq!(explain("error:x"), "error:x");
+        assert_eq!(explain("stopped"), "stopped");
+        let s = Streamer::new("G21\n; note\nM4 S1000\n").ok();
+        assert_eq!(s.as_ref().and_then(|s| s.line(2)), Some("M4 S1000"));
+        assert_eq!(s.as_ref().and_then(|s| s.line(0)), None);
+        assert_eq!(s.as_ref().and_then(|s| s.line(9)), None);
+    }
+
+    #[test]
+    fn set_origin_is_validated() {
+        assert_eq!(
+            set_origin(200.0, -7.5),
+            Ok("G10 L20 P1 X200.000 Y-7.500".to_owned())
+        );
+        assert_eq!(set_origin(f64::NAN, 0.0), Err(CommandError::NotFinite));
+        assert_eq!(
+            jog_to(200.0, 0.0, 1500.0),
+            Ok("$J=G21G90X200.000Y0.000F1500".to_owned())
+        );
+        assert_eq!(jog_to(0.0, 0.0, -1.0), Err(CommandError::BadFeed(-1.0)));
+        assert!(jog_to(f64::INFINITY, 0.0, 100.0).is_err());
+        assert!(set_origin(0.0, 1e9).is_err());
+    }
+
+    #[test]
     fn a_dry_run_keeps_every_move_and_drops_all_power() {
         let code = "G21 G90 M5\nM4 S800\nG1 X10 Y0 F600\nG1 X10 Y10 S400\nM5\n";
         assert_eq!(
             dry_run(code),
-            "G21 G90 M5\nG1 X10 Y0 F600\nG1 X10 Y10\nM5\n"
+            "G21 G90 M5\n\nG1 X10 Y0 F600\nG1 X10 Y10\nM5\n"
         );
     }
 

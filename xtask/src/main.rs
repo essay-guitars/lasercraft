@@ -1,4 +1,7 @@
-//! Repository checks. `cargo xtask layers | skills | ui-containers | lists | ci`.
+//! Repository checks. `cargo xtask layers | skills | ui-containers | lists | ci`; `cargo xtask dist`
+//! builds the desktop app for handing out.
+
+mod dist;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -277,6 +280,7 @@ fn main() {
         "ui-containers" => report("ui-containers", ui_containers()),
         "lists" => report("lists", lists()),
         "wasm" => wasm(),
+        "dist" => dist::dist(),
         "ci" => {
             report("layers", layers())
                 & report("skills", skills())
@@ -295,7 +299,7 @@ fn main() {
                 & cargo(&["test", "--workspace"])
         }
         _ => {
-            eprintln!("usage: cargo xtask <layers|skills|ui-containers|lists|wasm|ci>");
+            eprintln!("usage: cargo xtask <layers|skills|ui-containers|lists|wasm|ci|dist>");
             false
         }
     };

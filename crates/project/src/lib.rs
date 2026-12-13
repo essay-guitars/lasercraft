@@ -164,6 +164,9 @@ struct OperationDto {
     preset: String,
     #[serde(default)]
     items: Vec<u32>,
+    /// `#rrggbb`; absent in files written before operations had colours, which then get one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colour: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -260,6 +263,7 @@ fn operation_dto(o: &Operation) -> OperationDto {
         name: o.name.clone(),
         preset: o.preset.clone(),
         items: o.items.clone(),
+        colour: Some(doc::hex_colour(o.colour)),
     }
 }
 
@@ -298,6 +302,11 @@ fn operation_from(o: OperationDto) -> Result<Operation, ProjectError> {
         name: o.name,
         preset: o.preset,
         items: o.items,
+        colour: match o.colour {
+            None => doc::OPERATION_COLOURS[0],
+            Some(text) => doc::parse_hex_colour(&text)
+                .ok_or_else(|| malformed(format!("'{text}' is not a #rrggbb colour")))?,
+        },
     })
 }
 
@@ -473,11 +482,24 @@ pub fn from_str(text: &str) -> Result<Document, ProjectError> {
         });
     }
 
-    let operations = file
+    let uncoloured: Vec<bool> = file.operations.iter().map(|o| o.colour.is_none()).collect();
+    let mut operations = file
         .operations
         .into_iter()
         .map(operation_from)
         .collect::<Result<Vec<_>, _>>()?;
+    // Files from before operations had colours: each gets its own, as if added one by one.
+    for (n, none) in uncoloured.into_iter().enumerate() {
+        if none {
+            let earlier = Document {
+                operations: operations.get(..n).unwrap_or_default().to_vec(),
+                ..Document::default()
+            };
+            if let Some(op) = operations.get_mut(n) {
+                op.colour = earlier.next_operation_colour();
+            }
+        }
+    }
 
     let mut images: Vec<Image> = Vec::with_capacity(file.images.len() + 1);
     let mut pixels_total = 0usize;
@@ -662,6 +684,22 @@ mod tests {
         let d = full_document();
         let text = to_string(&d).unwrap_or_default();
         assert_eq!(from_str(&text), Ok(d));
+    }
+
+    #[test]
+    fn operations_from_before_colours_each_get_their_own() {
+        let text = to_string(&full_document()).unwrap_or_default();
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if let Some(ops) = v["operations"].as_array_mut() {
+            for op in ops {
+                op.as_object_mut().map(|o| o.remove("colour"));
+            }
+        }
+        let loaded = from_str(&v.to_string()).unwrap_or_default();
+        let colours: Vec<_> = loaded.operations.iter().map(|o| o.colour).collect();
+        assert_eq!(colours, doc::OPERATION_COLOURS[..3].to_vec());
+        v["operations"][0]["colour"] = "#nope".into();
+        assert!(from_str(&v.to_string()).is_err());
     }
 
     #[test]

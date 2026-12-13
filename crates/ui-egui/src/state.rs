@@ -223,9 +223,11 @@ pub struct State {
     pub link: crate::link::Link,
     pub panels: crate::layout::Panels,
     pub workspace: crate::layout::Workspace,
+    /// Counts the times the Browser tree was folded (going from Design to Program); its nodes
+    /// start closed after the first, all but the project itself.
+    pub tree_fold: u32,
     /// The operation being set up in the Program workspace.
     pub draft: Option<crate::program::Draft>,
-    pub preview: crate::preview::Preview,
     /// The operation chosen in the Operations list.
     pub op_row: Option<usize>,
     pub library: crate::library::Library,
@@ -267,8 +269,8 @@ impl Default for State {
             link: crate::link::Link::default(),
             panels: crate::layout::Panels::default(),
             workspace: crate::layout::Workspace::default(),
+            tree_fold: 0,
             draft: None,
-            preview: crate::preview::Preview::default(),
             op_row: None,
             library: crate::library::Library::default(),
             grab: None,
@@ -465,6 +467,23 @@ impl State {
             }
         }
         out
+    }
+
+    /// The program to send, with the first line and name of every operation in it; a failure
+    /// goes to the status line.
+    pub fn job_program(&mut self) -> Option<(String, Vec<(usize, String)>)> {
+        let doc = &self.session.document;
+        match io::gcode_with_starts(doc) {
+            Ok((code, starts)) => {
+                let names = doc.operations.iter().map(crate::program::op_name);
+                Some((code, starts.into_iter().zip(names).collect()))
+            }
+            Err(e) => {
+                self.failed = true;
+                self.status = e.to_string();
+                None
+            }
+        }
     }
 
     /// Estimated run time in seconds, recomputed only after a command ran.

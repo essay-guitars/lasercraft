@@ -1,6 +1,9 @@
 //! The host: a native window (files named on the command line are opened) or, built for
 //! `wasm32` with `trunk`, a canvas in the page around `ui_egui::App`.
 
+// A release build on Windows is a window app: no console window opens beside it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 struct Host(ui_egui::App);
 
 impl eframe::App for Host {

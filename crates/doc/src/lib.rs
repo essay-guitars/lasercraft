@@ -49,9 +49,49 @@ pub struct Operation {
     pub preset: String,
     /// The items it burns; empty means every item on `layer`.
     pub items: Vec<u32>,
+    /// How its shapes are shown while programming (RGB).
+    pub colour: [u8; 3],
+}
+
+/// The colours new operations take in turn: distinct, and readable on light and dark.
+pub const OPERATION_COLOURS: [[u8; 3]; 8] = [
+    [0xe5, 0x48, 0x4d],
+    [0x00, 0x89, 0xd7],
+    [0x2f, 0xb3, 0x5a],
+    [0xf5, 0x9e, 0x0b],
+    [0x8b, 0x5c, 0xf6],
+    [0xec, 0x48, 0x99],
+    [0x14, 0xb8, 0xa6],
+    [0xa1, 0x62, 0x07],
+];
+
+/// `#rrggbb` (the `#` may be left out); anything else is `None`.
+pub fn parse_hex_colour(text: &str) -> Option<[u8; 3]> {
+    let hex = text.trim();
+    let hex = hex.strip_prefix('#').unwrap_or(hex);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// The colour as `#rrggbb`.
+pub fn hex_colour(c: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
 
 impl Document {
+    /// The colour for a new operation: the first of [`OPERATION_COLOURS`] no operation uses yet,
+    /// or, when all are taken, the next in turn.
+    pub fn next_operation_colour(&self) -> [u8; 3] {
+        OPERATION_COLOURS
+            .iter()
+            .find(|c| !self.operations.iter().any(|o| o.colour == **c))
+            .copied()
+            .unwrap_or(OPERATION_COLOURS[self.operations.len() % OPERATION_COLOURS.len()])
+    }
+
     /// The layer of a colour; a colour seen for the first time gets the next free layer.
     /// Past `MAX_LAYER` new colours share the last layer.
     pub fn layer_for_colour(&mut self, colour: &str) -> u32 {
@@ -186,6 +226,7 @@ impl Default for Operation {
             name: String::new(),
             preset: String::new(),
             items: Vec::new(),
+            colour: OPERATION_COLOURS[0],
         }
     }
 }
@@ -313,7 +354,8 @@ impl Origin {
 /// The machine's limits. The machine frame's origin is the lower-left corner of the work area.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Machine {
-    /// Where the user's 0,0 is shown; not part of the G-code.
+    /// Where the user's 0,0 is. Programs start from it and return to it, so a job can be placed
+    /// by moving the laser there and making that spot the work origin.
     pub origin: Origin,
     pub width_mm: f64,
     pub height_mm: f64,
@@ -324,6 +366,17 @@ pub struct Machine {
     pub dialect: Dialect,
     /// Leave out what the controller already knows: the repeated `G0`/`G1`, unchanged axes and feed rate.
     pub compact: bool,
+}
+
+impl Machine {
+    /// The user's 0,0 in the machine frame: where the laser stands when a program starts and
+    /// where it goes back to at the end.
+    pub fn start(&self) -> [f64; 2] {
+        [
+            self.origin.machine_x(0.0, self.width_mm),
+            self.origin.machine_y(0.0, self.height_mm),
+        ]
+    }
 }
 
 impl Default for Machine {
@@ -626,6 +679,26 @@ pub const MAX_LAYER: u32 = 999;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_colours_round_trip_and_bad_text_is_refused() {
+        assert_eq!(parse_hex_colour("#1F2021"), Some([0x1f, 0x20, 0x21]));
+        assert_eq!(parse_hex_colour(" 0089d7 "), Some([0x00, 0x89, 0xd7]));
+        for bad in ["", "#12345", "#1234567", "#12345g", "rgb(1,2,3)", "#ééé"] {
+            assert_eq!(parse_hex_colour(bad), None, "{bad}");
+        }
+        assert_eq!(hex_colour([0x1f, 0x20, 0x21]), "#1f2021");
+    }
+
+    #[test]
+    fn new_operations_take_a_colour_no_other_uses() {
+        let mut d = Document::default();
+        assert_eq!(d.next_operation_colour(), OPERATION_COLOURS[0]);
+        d.operations.push(Operation::default());
+        assert_eq!(d.next_operation_colour(), OPERATION_COLOURS[1]);
+        d.operations[0].colour = OPERATION_COLOURS[1];
+        assert_eq!(d.next_operation_colour(), OPERATION_COLOURS[0]);
+    }
 
     #[test]
     fn a_box_keeps_its_place_through_every_origin() {

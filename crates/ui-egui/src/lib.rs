@@ -9,11 +9,11 @@ mod library;
 mod link;
 mod machine;
 mod panels;
-mod preview;
 mod program;
 mod ruler;
 mod state;
 
+use files::Folder;
 use panels::Action;
 use theme::Tokens;
 use ui_kit::Dock;
@@ -68,8 +68,8 @@ impl App {
         self.handle_shortcuts(&ctx);
 
         let mut action = None;
-        ui_kit::dock(ui, "toolbar", Dock::Top, &tokens, |ui| {
-            action = panels::toolbar(ui, &mut self.state, &tokens);
+        ui_kit::top_bar(ui, "toolbar", &tokens, |ui, bar| {
+            action = panels::toolbar(ui, &mut self.state, self.files.recent(), bar);
         });
         ui_kit::dock(ui, "status", Dock::Bottom, &tokens, |ui| {
             panels::status(ui, &self.state, &tokens);
@@ -119,7 +119,11 @@ impl App {
         if let Some(n) =
             ui_kit::workspace_switcher(ctx, bounds, label, label, current, &entries, tokens)
         {
-            self.state.workspace = Workspace::ALL[n];
+            let next = Workspace::ALL[n];
+            if self.state.workspace == Workspace::Design && next == Workspace::Program {
+                self.state.tree_fold = self.state.tree_fold.wrapping_add(1).max(1);
+            }
+            self.state.workspace = next;
         }
     }
 
@@ -153,10 +157,13 @@ impl App {
             let mut width = self.state.panels.columns[n];
             // The switcher sits at the top left; the left column starts below it.
             let below = if n == 0 {
-                bounds.with_min_y(bounds.min.y + ui_kit::SWITCHER_HEIGHT + 20.0)
-            } else if self.state.workspace == layout::Workspace::Program {
+                bounds.with_min_y(bounds.min.y + ui_kit::SWITCHER_HEIGHT + ui_kit::TOP_GAP)
+            } else if matches!(
+                self.state.workspace,
+                layout::Workspace::Program | layout::Workspace::Laser
+            ) {
                 // The ribbon card spans the width above the right column.
-                bounds.with_min_y(bounds.min.y + ui_kit::SWITCHER_HEIGHT + 20.0)
+                bounds.with_min_y(bounds.min.y + ui_kit::RIBBON_HEIGHT + ui_kit::TOP_GAP)
             } else {
                 bounds
             };
@@ -206,12 +213,13 @@ impl App {
         }
     }
 
-    /// Whether a panel is on screen: open, in this workspace, and, for the attributes, with
-    /// something selected.
+    /// Whether a panel is on screen: open, in this workspace, for the attributes with something
+    /// selected, and for the terminal with a device connected.
     fn shown(&self, p: layout::PanelId) -> bool {
         self.state.panels.get(p).open
             && self.state.workspace.shows(p)
             && (p != layout::PanelId::Attributes || !self.state.selected.is_empty())
+            && (p != layout::PanelId::Terminal || self.state.link.connected())
     }
 
     fn panel(
@@ -223,10 +231,18 @@ impl App {
     ) {
         let mut st = self.state.panels.get(p);
         let state = &mut self.state;
-        ui_kit::panel(ui, p.title(), &mut st, text, tokens, |ui| match p {
-            layout::PanelId::Browser => panels::browser(ui, state, tokens),
-            layout::PanelId::Attributes => panels::items(ui, state),
-            layout::PanelId::Operations => program::operations(ui, state, tokens),
+        ui_kit::panel(ui, p.title(), &mut st, text, tokens, |ui, part| {
+            use layout::PanelId::{Attributes, Browser, Operations, Terminal};
+            use ui_kit::Part::{Content, Footer};
+            match (p, part) {
+                (Browser, Content) => panels::browser(ui, state, tokens),
+                (Attributes, Content) => panels::items(ui, state),
+                (Operations, Content) => program::operations(ui, state, tokens),
+                (Operations, Footer) => program::operations_footer(ui, state, tokens),
+                (Terminal, Content) => device::terminal(ui, state, tokens),
+                (Terminal, Footer) => device::terminal_footer(ui, state, tokens),
+                (Browser | Attributes, Footer) => {}
+            }
         });
         // Keep a width the float call just changed.
         st.width = self.state.panels.get(p).width;
@@ -242,9 +258,17 @@ impl App {
             }),
             Action::New => self.state.new_tab(),
             Action::Open => self.files.open(ctx),
+            Action::OpenRecent(path) => self.files.open_path(&path),
+            Action::ClearRecent => self.files.clear_recent(),
             Action::SaveProject => self.save_project(ctx, false),
             Action::SaveProjectAs => self.save_project(ctx, true),
-            Action::ExportGcode => self.save(ctx, "gcode.export", "job.gcode", "gcode"),
+            Action::ExportGcode => {
+                self.save(ctx, Folder::Gcode, "gcode.export", "job.gcode", "gcode");
+            }
+            Action::ExportGcodeHere => {
+                let name = "job-sd.gcode";
+                self.save(ctx, Folder::SdCard, "gcode.export_here", name, "gcode");
+            }
         }
     }
 
@@ -265,13 +289,22 @@ impl App {
         } else {
             self.state.name.clone()
         };
-        self.save(ctx, "project.export", &format!("{name}.lcproj"), "lcproj");
+        let name = format!("{name}.lcproj");
+        self.save(ctx, Folder::Project, "project.export", &name, "lcproj");
     }
 
     /// Run the export command now, so the file holds what is on screen at the click.
-    fn save(&mut self, ctx: &egui::Context, command: &str, name: &str, extension: &str) {
+    fn save(
+        &mut self,
+        ctx: &egui::Context,
+        folder: Folder,
+        command: &str,
+        name: &str,
+        extension: &str,
+    ) {
         if let Some(text) = self.state.run(command, None) {
-            self.files.save(ctx, name, extension, text.into_bytes());
+            self.files
+                .save(ctx, folder, name, extension, text.into_bytes());
         }
     }
 
@@ -281,12 +314,18 @@ impl App {
                 files::Event::Opened { name, bytes, path } => {
                     self.state.open(&name, &bytes);
                     if name.ends_with(".lcproj") && !self.state.failed {
+                        if let Some(p) = &path {
+                            self.files.add_recent(p);
+                        }
                         self.state.file = path;
                     }
                 }
                 files::Event::Saved { name, path } => {
                     if let Some(stem) = name.strip_suffix(".lcproj") {
                         self.state.name = stem.to_owned();
+                        if let Some(p) = &path {
+                            self.files.add_recent(p);
+                        }
                         self.state.file = path;
                     }
                     self.state.failed = false;
@@ -413,7 +452,6 @@ mod tests {
         frames(&mut app, 2);
         app.state.workspace = layout::Workspace::Program;
         app.state.open_tool(program::Tool::Raster);
-        app.state.preview.on = true;
         frames(&mut app, 2);
         app.state.draft = None;
         app.state.workspace = layout::Workspace::Laser;

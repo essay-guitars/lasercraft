@@ -83,14 +83,21 @@ pub struct Draft {
     pub op: Operation,
     /// The name being typed while a save asks for one; `None` when it does not.
     pub preset_name: Option<String>,
+    /// The colour as typed; the operation takes it once it reads as `#rrggbb`.
+    pub colour_text: String,
 }
 
 impl State {
     pub fn open_tool(&mut self, tool: Tool) {
+        let op = Operation {
+            colour: self.session.document.next_operation_colour(),
+            ..tool.operation()
+        };
         self.draft = Some(Draft {
             tool,
             edit: None,
-            op: tool.operation(),
+            colour_text: doc::hex_colour(op.colour),
+            op,
             preset_name: None,
         });
     }
@@ -104,6 +111,7 @@ impl State {
         self.draft = Some(Draft {
             tool: Tool::of(&op),
             edit: Some(index),
+            colour_text: doc::hex_colour(op.colour),
             op,
             preset_name: None,
         });
@@ -142,6 +150,7 @@ impl State {
             ("passes", op.passes.to_string()),
             ("items", ids_arg(&op.items)),
             ("name", op.name.clone()),
+            ("colour", doc::hex_colour(op.colour)),
             (
                 "preset",
                 if op.preset.is_empty() {
@@ -195,6 +204,15 @@ impl State {
     }
 }
 
+/// What an operation is called in lists: its name, or its tool's when it has none.
+pub fn op_name(op: &Operation) -> String {
+    if op.name.is_empty() {
+        Tool::of(op).title().to_owned()
+    } else {
+        op.name.clone()
+    }
+}
+
 /// The ribbon card beside the workspace switcher; a click on a tool opens the operation dialog.
 pub fn ribbon(ctx: &egui::Context, bounds: egui::Rect, state: &mut State, tokens: &Tokens) {
     let tools: Vec<(kit::Icon, &str)> = Tool::ALL
@@ -232,7 +250,6 @@ pub fn dialog(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
             }
         })
         .collect();
-    let preview = &mut state.preview;
     let library = &mut state.library;
     let Some(draft) = state.draft.as_mut() else {
         return;
@@ -262,6 +279,11 @@ pub fn dialog(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
             presets(ui, draft, library, tokens);
             ui.separator();
             kit::value_field(ui, t("op.select"), &shown, count == 0, tokens);
+            if kit::colour_in(ui, t("op.colour"), &mut draft.colour_text) {
+                if let Some(c) = doc::parse_hex_colour(&draft.colour_text) {
+                    draft.op.colour = c;
+                }
+            }
             let op = &mut draft.op;
             kit::number_in(
                 ui,
@@ -365,14 +387,6 @@ pub fn dialog(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
                     op.bidirectional = pattern == 1;
                 }
             }
-            ui.checkbox(&mut preview.on, t("preview.toggle"));
-            if preview.on {
-                if preview.busy() {
-                    kit::busy(ui, ui.input(|i| i.time), t("preview.busy"), tokens);
-                } else if let Some(e) = &preview.error {
-                    ui.label(egui::RichText::new(e).color(tokens.text_weak).size(12.0));
-                }
-            }
         },
     );
     match verdict {
@@ -382,20 +396,16 @@ pub fn dialog(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
     }
 }
 
-/// The operations of the job in the order they run. A double click changes one; the buttons
-/// below the list move or delete the chosen one.
+/// The operations of the job in the order they run, the Operations panel's content. A double
+/// click changes one; the buttons in the footer move or delete the chosen one.
 pub fn operations(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
-    let rows: Vec<(String, String, String)> = state
+    let rows: Vec<(String, String, String, [u8; 3])> = state
         .session
         .document
         .operations
         .iter()
         .map(|op| {
-            let name = if op.name.is_empty() {
-                Tool::of(op).title().to_owned()
-            } else {
-                op.name.clone()
-            };
+            let name = op_name(op);
             let preset = if op.preset.is_empty() {
                 t("preset.default").to_owned()
             } else {
@@ -405,15 +415,55 @@ pub fn operations(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
                 "{} % · {} mm/min · {}×",
                 op.power_percent, op.feed_mm_min, op.passes
             );
-            (name, preset, params)
+            (name, preset, params, op.colour)
         })
         .collect();
     if rows.is_empty() {
         ui.weak(t("op.empty"));
     }
-    for (i, (name, detail, params)) in rows.iter().enumerate() {
+    operation_rows(ui, state, &rows, tokens);
+}
+
+/// The Operations panel's footer: move the chosen operation up or down, or delete it.
+pub fn operations_footer(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
+    let count = state.session.document.operations.len();
+    let row = state.op_row.filter(|r| *r < count);
+    ui.horizontal(|ui| {
+        let up = row.is_some_and(|r| r > 0);
+        if kit::icon_button(ui, kit::Icon::ChevronUp, up, t("op.up"), tokens).clicked() {
+            if let Some(r) = row {
+                state.run("op.move", Some(&format!("{r} up")));
+                state.op_row = Some(r - 1);
+            }
+        }
+        let down = row.is_some_and(|r| r + 1 < count);
+        if kit::icon_button(ui, kit::Icon::ChevronDown, down, t("op.down"), tokens).clicked() {
+            if let Some(r) = row {
+                state.run("op.move", Some(&format!("{r} down")));
+                state.op_row = Some(r + 1);
+            }
+        }
+        let gone = row.is_some();
+        if kit::icon_button(ui, kit::Icon::Close, gone, t("op.delete"), tokens).clicked() {
+            if let Some(r) = row {
+                state.run("op.remove", Some(&r.to_string()));
+                state.op_row = None;
+            }
+        }
+    });
+}
+
+/// The rows of the operations list; a click chooses one, a double click opens it.
+fn operation_rows(
+    ui: &mut egui::Ui,
+    state: &mut State,
+    rows: &[(String, String, String, [u8; 3])],
+    tokens: &Tokens,
+) {
+    for (i, (name, detail, params, colour)) in rows.iter().enumerate() {
         let on = state.op_row == Some(i);
         let hit = kit::tree_row(ui, on, tokens, |ui| {
+            kit::op_swatch(ui, *colour);
             ui.label(kit::tree_label(name, on, tokens));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
@@ -431,24 +481,6 @@ pub fn operations(ui: &mut egui::Ui, state: &mut State, tokens: &Tokens) {
             state.op_row = Some(i);
         }
     }
-    let Some(row) = state.op_row.filter(|r| *r < rows.len()) else {
-        return;
-    };
-    ui.horizontal(|ui| {
-        if kit::icon_button(ui, kit::Icon::ChevronUp, row > 0, t("op.up"), tokens).clicked() {
-            state.run("op.move", Some(&format!("{row} up")));
-            state.op_row = Some(row - 1);
-        }
-        let can_down = row + 1 < rows.len();
-        if kit::icon_button(ui, kit::Icon::ChevronDown, can_down, t("op.down"), tokens).clicked() {
-            state.run("op.move", Some(&format!("{row} down")));
-            state.op_row = Some(row + 1);
-        }
-        if kit::icon_button(ui, kit::Icon::Close, true, t("op.delete"), tokens).clicked() {
-            state.run("op.remove", Some(&row.to_string()));
-            state.op_row = None;
-        }
-    });
 }
 
 /// The saved presets that belong to `tool`, as indices into the library.
@@ -482,6 +514,7 @@ fn presets(ui: &mut egui::Ui, draft: &mut Draft, library: &mut Library, tokens: 
             items: std::mem::take(&mut draft.op.items),
             layer: draft.op.layer,
             name: draft.op.name.clone(),
+            colour: draft.op.colour,
             preset,
             ..source
         };

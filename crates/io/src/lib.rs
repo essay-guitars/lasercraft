@@ -85,7 +85,10 @@ fn moves_for(op: &Operation, document: &Document) -> Result<Vec<Move>, GcodeErro
         document.paths_of(&op.items)
     };
     match op.kind {
-        OperationKind::Cut => Ok(toolpath::cut(&objects, op.passes)),
+        OperationKind::Cut => {
+            let [x, y] = document.machine.start();
+            Ok(toolpath::cut(&objects, op.passes, geom2d::Point::new(x, y)))
+        }
         OperationKind::Fill => {
             let once = toolpath::fill(&objects, op.spacing_mm, op.angle_deg, op.bidirectional)
                 .map_err(GcodeError::Fill)?;
@@ -194,7 +197,14 @@ pub fn estimate_seconds(document: &Document) -> Result<f64, GcodeError> {
     for op in &document.operations {
         validate_operation(op, &document.machine)?;
         let moves = moves_for(op, document)?;
-        total += toolpath::estimate_seconds(&moves, op.feed_mm_min, document.machine.rapid_mm_min);
+        let [x, y] = document.machine.start();
+        let start = geom2d::Point::new(x, y);
+        total += toolpath::estimate_seconds(
+            &moves,
+            op.feed_mm_min,
+            document.machine.rapid_mm_min,
+            start,
+        );
     }
     Ok(total)
 }
@@ -278,6 +288,22 @@ fn n(v: f64) -> String {
 
 /// G-code in the machine's dialect for every operation of the document.
 pub fn gcode(document: &Document) -> Result<String, GcodeError> {
+    gcode_with_starts(document).map(|(code, _)| code)
+}
+
+/// G-code for a file run without LaserCraft (SD card, controller app): wherever the laser head
+/// stands when the job starts becomes the user origin (`G92`), independent of homing or a stored
+/// work offset. GRBL clears the temporary offset again at the end (`G92.1`).
+pub fn gcode_from_here(document: &Document) -> Result<String, GcodeError> {
+    program(document, true).map(|(code, _)| code)
+}
+
+/// The G-code, and for every operation the line index (from 0) where its lines begin.
+pub fn gcode_with_starts(document: &Document) -> Result<(String, Vec<usize>), GcodeError> {
+    program(document, false)
+}
+
+fn program(document: &Document, here: bool) -> Result<(String, Vec<usize>), GcodeError> {
     let m = &document.machine;
     if !m.width_mm.is_finite()
         || !m.height_mm.is_finite()
@@ -290,7 +316,13 @@ pub fn gcode(document: &Document) -> Result<String, GcodeError> {
         return Err(GcodeError::NothingToDo);
     }
     let mut out = String::from("G21\nG90\nM5\n");
+    let [sx, sy] = m.start();
+    if here {
+        let _ = writeln!(out, "G92 X{} Y{}", n(sx), n(sy));
+    }
+    let mut starts = Vec::with_capacity(document.operations.len());
     for op in &document.operations {
+        starts.push(out.matches('\n').count());
         validate_operation(op, m)?;
         let s = (op.power_percent / 100.0 * f64::from(m.s_max)).round() as u32;
         let full = op.power_percent / 100.0;
@@ -354,12 +386,15 @@ pub fn gcode(document: &Document) -> Result<String, GcodeError> {
             out.push_str("M5\n");
         }
     }
-    match m.dialect {
-        Dialect::Grbl => out.push_str("M5\nS0\nG0 X0 Y0\nM2\n"),
-        // These firmwares have no reliable program-end code; laser off and home is the end.
-        Dialect::Marlin | Dialect::Smoothieware => out.push_str("M5\nG0 X0 Y0\n"),
-    }
-    Ok(out)
+    // Back to the user origin, where the job started.
+    let back = format!("G0 X{} Y{}", n(sx), n(sy));
+    let reset = if here { "G92.1\n" } else { "" };
+    let _ = match m.dialect {
+        Dialect::Grbl => writeln!(out, "M5\nS0\n{back}\n{reset}M2"),
+        // These firmwares have no reliable program-end code; laser off and back at the origin is the end.
+        Dialect::Marlin | Dialect::Smoothieware => writeln!(out, "M5\n{back}"),
+    };
+    Ok((out, starts))
 }
 
 #[cfg(test)]
@@ -375,6 +410,26 @@ mod tests {
         let mut d = square_doc();
         d.machine.dialect = dialect;
         d
+    }
+
+    #[test]
+    fn a_file_from_here_makes_the_head_position_the_origin() {
+        let mut d = square_doc();
+        d.machine.origin = doc::Origin::Centre;
+        let [x, y] = d.machine.start();
+        let plain = gcode(&d).unwrap_or_default();
+        let here = gcode_from_here(&d).unwrap_or_default();
+        let set = format!("G92 X{} Y{}", n(x), n(y));
+        let lines: Vec<&str> = here.lines().collect();
+        assert_eq!(lines.get(3), Some(&set.as_str()));
+        assert!(here.ends_with(&format!("G0 X{} Y{}\nG92.1\nM2\n", n(x), n(y))));
+        // Apart from those two lines, the same program.
+        let rest: Vec<&str> = lines
+            .iter()
+            .copied()
+            .filter(|l| *l != set && *l != "G92.1")
+            .collect();
+        assert_eq!(rest, plain.lines().collect::<Vec<_>>());
     }
 
     #[test]
@@ -659,6 +714,46 @@ mod tests {
             gcode(&d).unwrap_or_default(),
             include_str!("../tests/golden/square_cut.gcode")
         );
+    }
+
+    #[test]
+    fn operation_starts_point_at_their_first_line() {
+        let mut d = square_doc();
+        d.operations.push(Operation {
+            power_percent: 20.0,
+            ..Operation::default()
+        });
+        let (code, starts) = gcode_with_starts(&d).unwrap_or_default();
+        let lines: Vec<&str> = code.lines().collect();
+        assert_eq!(starts.len(), 2);
+        assert_eq!(starts[0], 3);
+        assert!(starts[1] > starts[0]);
+        let second: Vec<&str> = lines[starts[1]..].to_vec();
+        assert!(
+            second.iter().any(|l| l.starts_with("M4 S200")),
+            "{second:?}"
+        );
+        assert!(!lines[starts[0]..starts[1]]
+            .iter()
+            .any(|l| l.starts_with("M4 S200")));
+    }
+
+    #[test]
+    fn a_job_starts_and_ends_at_the_user_origin() {
+        let mut d = square_doc();
+        d.machine.origin = doc::Origin::Centre;
+        let (w, h) = (d.machine.width_mm, d.machine.height_mm);
+        assert_eq!(d.machine.start(), [w / 2.0, h / 2.0]);
+        let code = gcode(&d).unwrap_or_default();
+        let end = format!("G0 X{} Y{}\nM2\n", n(w / 2.0), n(h / 2.0));
+        assert!(code.ends_with(&end), "{code}");
+        // The square's corner nearest the centre is cut first.
+        let moves = operation_toolpath(&d.operations[0], &d).unwrap_or_default();
+        let near = moves.first().map(|m| {
+            let (Move::Rapid(p) | Move::Burn(p) | Move::Shade(p, _)) = m;
+            (p.x, p.y)
+        });
+        assert_eq!(near, Some((20.0, 20.0)), "{moves:?}");
     }
 
     #[test]
