@@ -1,5 +1,7 @@
 # LaserCraft – Handbuch
 
+*[English version](../manual/README.md)*
+
 LaserCraft bereitet Grafiken für den Laser vor und steuert ihn. Du importierst eine SVG oder ein Bild, legst fest, was mit welcher Linie passieren soll (zeichnen, füllen, schneiden, rastern), und schickst das Ergebnis an den Laser – direkt per USB oder als G-Code-Datei auf eine SD-Karte.
 
 Dieses Handbuch führt einmal durch den ganzen Ablauf. Du brauchst dafür keine Vorkenntnisse über G-Code.

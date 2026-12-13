@@ -2,7 +2,7 @@
 
 A pure-Rust 2D laser CAM app for desktop and web: import artwork, define operations (cut, fill, raster), get safe, optimised G-code.
 
-Working name. Licensed under [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE), at your option. Fonts: Inter and Noto Sans KR under the SIL Open Font License. Plan: [docs/plan.md](docs/plan.md). Contributors and agents: [AGENTS.md](AGENTS.md).
+Working name. Licensed under [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE), at your option. Fonts: Inter and Noto Sans KR under the SIL Open Font License. User manual: [English](docs/manual/README.md) · [Deutsch](docs/handbuch/README.md). Plan: [docs/plan.md](docs/plan.md). Contributors and agents: [AGENTS.md](AGENTS.md).
 
 ## Toolchain
 
